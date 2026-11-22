@@ -183,11 +183,11 @@ public class ExportJsonTests
         Assert.Null(ExportJson.Parse("{\"services\":{}}" + new string(' ', ExportJson.MaxChars)));
 
     [Fact]
-    public void Importa_solo_hasta_50_por_servicio()
+    public void Importa_solo_hasta_7_por_servicio()
     {
         var items = string.Join(",", Enumerable.Range(0, 60).Select(i => $"{{\"name\":\"c{i}\"}}"));
         var parsed = ExportJson.Parse($"{{\"services\":{{\"claude\":{{\"accounts\":[{items}]}}}}}}")!;
-        Assert.Equal(50, parsed[AiService.Claude].Count);
+        Assert.Equal(7, parsed[AiService.Claude].Count);
     }
 
     [Fact]

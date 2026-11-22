@@ -18,12 +18,13 @@ public sealed record ImportPlanResult(IReadOnlyList<Account> Accounts, int Added
 
 /// <summary>
 /// Reglas de importación (idénticas en Android y Windows): se omiten nombres repetidos (sin importar
-/// mayúsculas) o vacíos, máximo 50 por servicio, solo se conservan límites todavía vigentes y nunca
+/// mayúsculas) o vacíos, máximo 7 por IA, solo se conservan límites todavía vigentes y nunca
 /// se importan sesiones. Si la mitad no tenía cuenta activa, queda activa la marcada en el archivo.
 /// </summary>
 public sealed class PlanImport(Func<string> newId, IReadOnlyList<int> palette)
 {
-    public const int MaxPerService = 50;
+    /// <summary>Máximo de cuentas por IA (el botón de agregar desaparece al llegar).</summary>
+    public const int MaxPerService = 7;
 
     public ImportPlanResult Invoke(
         AiService service, IReadOnlyList<Account> existing, IReadOnlyList<ImportedAccount> incoming, bool hasSelected, long now)
@@ -34,6 +35,7 @@ public sealed class PlanImport(Func<string> newId, IReadOnlyList<int> palette)
         string? selectedId = null;
         foreach (var item in incoming.Take(MaxPerService))
         {
+            if (list.Count >= MaxPerService) { skipped++; continue; } // la IA ya está llena
             var name = item.Name.Trim();
             if (name.Length > Account.MaxName) name = name[..Account.MaxName];
             if (name.Length == 0 || list.Any(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase)))

@@ -498,9 +498,17 @@ public sealed partial class MainWindow : Window
         foreach (var a in _svc.Accounts)
             _railAccounts.Children.Add(AccountItem(a, a.Id == _svc.SelectedId, pal, now, vertical));
 
-        _addButton = RailButton("", "Agregar cuenta (Ctrl+N)", () => _ = AddAccountAsync());
-        ((FontIcon)_addButton.Content).Foreground = Palette.Brush(pal.OnSurface);
-        _railAccounts.Children.Add(_addButton);
+        // Con el máximo de cuentas por IA el botón de agregar desaparece y deja lugar.
+        if (_svc.Accounts.Count < PlanImport.MaxPerService)
+        {
+            _addButton = RailButton("", "Agregar cuenta (Ctrl+N)", () => _ = AddAccountAsync());
+            ((FontIcon)_addButton.Content).Foreground = Palette.Brush(pal.OnSurface);
+            _railAccounts.Children.Add(_addButton);
+        }
+        else
+        {
+            _addButton = null;
+        }
     }
 
     private UIElement AccountItem(Account a, bool selected, Palette pal, long now, bool vertical)
@@ -614,10 +622,15 @@ public sealed partial class MainWindow : Window
 
     private async Task AddAccountAsync()
     {
+        if (_svc.Accounts.Count >= PlanImport.MaxPerService)
+        {
+            await Dialogs.Message("Límite de cuentas", "Máximo " + PlanImport.MaxPerService + " cuentas por IA.");
+            return;
+        }
         var form = await Dialogs.AccountForm(null, AccountPalette.DefaultFor(_svc.Accounts.Count));
         if (form is null) return;
         if (_svc.Add(form) is null)
-            await Dialogs.Message("Límite de cuentas", "Ya hay " + PlanImport.MaxPerService + " cuentas en este servicio.");
+            await Dialogs.Message("Límite de cuentas", "Máximo " + PlanImport.MaxPerService + " cuentas por IA.");
     }
 
     private async Task EditAccountAsync(string id)

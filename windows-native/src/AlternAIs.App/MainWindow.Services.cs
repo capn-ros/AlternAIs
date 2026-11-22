@@ -21,21 +21,16 @@ public sealed partial class MainWindow
         return n > 0 ? $"{svc.Label()}  ({n})" : svc.Label();
     }
 
-    /// <summary>Botón con la IA actual: un clic abre la lista para cambiar (sin pasar por Ajustes).</summary>
+    /// <summary>Botón fijo con el logo de la IA actual: un clic abre la lista para cambiar (sin pasar por Ajustes).</summary>
     private Button AiSwitchButton(Palette pal, Windows.UI.Color accent)
     {
         var current = _svc.State.Service;
         var btn = new Button
         {
-            Content = new TextBlock
-            {
-                Text = current.Label(), FontSize = 10, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center,
-                Foreground = Palette.Brush(pal.OnSurface)
-            },
-            Width = 52, Height = 30, Padding = new Thickness(2, 0, 2, 0), Margin = new Thickness(2, 4, 2, 6),
-            CornerRadius = new CornerRadius(15), BorderThickness = new Thickness(1.5),
-            BorderBrush = Palette.Brush(accent), Background = Palette.Brush(Palette.WithAlpha(accent, 0x2E))
+            Content = AiLogos.Create(current, 40, accent),
+            Width = 48, Height = 48, Padding = new Thickness(0), Margin = new Thickness(4),
+            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Center
         };
         ToolTipService.SetToolTip(btn, "IA: " + current.Label() + " — clic para cambiar de IA");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, "IA actual: " + current.Label() + ". Cambiar de IA");
@@ -51,7 +46,7 @@ public sealed partial class MainWindow
         return btn;
     }
 
-    /// <summary>Una píldora por IA bajo el mensaje «Todavía no hay cuentas»: se puede volver a Claude sin agregar nada.</summary>
+    /// <summary>Un círculo con logo por IA bajo el mensaje «Todavía no hay cuentas»: se puede volver a Claude sin agregar nada.</summary>
     private void RenderEmptyServices(Palette pal)
     {
         _emptyServices.Children.Clear();
@@ -60,14 +55,19 @@ public sealed partial class MainWindow
         {
             var target = svc;
             var on = svc == _svc.State.Service;
+            var cell = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center };
+            cell.Children.Add(AiLogos.Create(svc, 52, on ? accent : null));
+            cell.Children.Add(new TextBlock
+            {
+                Text = svc.Label(), FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center,
+                Foreground = Palette.Brush(pal.OnSurface)
+            });
             var b = new Button
             {
-                Content = new TextBlock { Text = svc.Label(), FontSize = 12, Foreground = Palette.Brush(pal.OnSurface) },
-                Padding = new Thickness(12, 5, 12, 5), CornerRadius = new CornerRadius(16),
-                BorderThickness = new Thickness(on ? 1.5 : 1),
-                BorderBrush = Palette.Brush(on ? accent : Palette.WithAlpha(pal.OnSurface, 0x33)),
-                Background = Palette.Brush(Palette.WithAlpha(on ? accent : pal.OnSurface, (byte)(on ? 0x2E : 0x10)))
+                Content = cell, Padding = new Thickness(6),
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0)
             };
+            ToolTipService.SetToolTip(b, svc.Label());
             b.Click += (_, _) => _svc.SetService(target);
             _emptyServices.Children.Add(b);
         }

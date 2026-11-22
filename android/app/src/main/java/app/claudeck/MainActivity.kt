@@ -2,6 +2,7 @@ package app.claudeck
 
 import androidx.activity.viewModels
 import app.claudeck.domain.model.AiService
+import app.claudeck.domain.usecase.PlanImport
 import app.claudeck.domain.model.AccountPalette
 import app.claudeck.domain.policy.EmailPolicy
 import app.claudeck.domain.usecase.AccountFormResult
@@ -11,7 +12,7 @@ import app.claudeck.domain.usecase.DockGesture
 import app.claudeck.domain.usecase.DockGestures
 import app.claudeck.ui.dock.AccountAvatarView
 import app.claudeck.ui.dock.AddAccountButtonView
-import app.claudeck.ui.dock.AiPill
+import app.claudeck.ui.dock.AiLogoView
 import app.claudeck.ui.dock.TimeBarView
 import app.claudeck.ui.dock.AvatarState
 import app.claudeck.domain.usecase.AccountNavigation
@@ -1705,12 +1706,12 @@ class MainActivity : AppCompatActivity() {
         group.setPadding(dp(10), dp(4), dp(10), dp(12))
         scroll.addView(group, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // La IA actual va FIJA a la izquierda; solo los círculos de cuentas se desplazan.
-        val pill = AiPill(this)
+        val pill = AiLogoView(this)
         pill.setOnClickListener { pop(pill); showServiceMenu(pill) }
         val chipsRow = LinearLayout(this)
         chipsRow.orientation = LinearLayout.HORIZONTAL
         chipsRow.gravity = Gravity.CENTER_VERTICAL
-        chipsRow.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        chipsRow.addView(pill, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
             marginStart = dp(12)
             marginEnd = dp(2)
             bottomMargin = dp(8) // alinea su centro con el de los círculos (que tienen aire abajo)
@@ -1759,17 +1760,23 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- Chips
 
-    /** Píldora de la barra con la IA actual: abre el selector para cambiar de IA sin pasar por Ajustes. */
-    private var aiPill: AiPill? = null
+    /** Círculo fijo de la barra con el logo de la IA actual: abre el selector para cambiar de IA sin pasar por Ajustes. */
+    private var aiPill: AiLogoView? = null
 
-    /** Una píldora por IA en la pantalla vacía (para poder volver o cambiar sin agregar una cuenta). */
-    private val emptyPills = mutableListOf<Pair<AiService, AiPill>>()
+    /** Un círculo con logo por IA en la pantalla vacía (para volver o cambiar sin agregar una cuenta). */
+    private val emptyPills = mutableListOf<Pair<AiService, AiLogoView>>()
 
     private fun bindAiPill() {
         val c = accent()
-        aiPill?.bind(store.service.label + " ▾", c, store.onSurface, true)
-        aiPill?.contentDescription = "IA actual: ${store.service.label}. Tocá para cambiar de IA"
-        for ((svc, pill) in emptyPills) pill.bind(svc.label, c, store.onSurface, svc.key == store.service.key)
+        aiPill?.apply {
+            service = AiService.fromKey(store.service.key)
+            ringColor = c
+            contentDescription = "IA actual: ${store.service.label}. Tocá para cambiar de IA"
+        }
+        for ((svc, logo) in emptyPills) {
+            logo.ring = svc.key == store.service.key
+            logo.ringColor = c
+        }
     }
 
     /** Lista de IAs con la cantidad de cuentas de cada una; la actual va marcada. */
@@ -1787,27 +1794,40 @@ class MainActivity : AppCompatActivity() {
         menu.show()
     }
 
-    /** Fila de IAs de la pantalla vacía, debajo del botón de agregar. */
+    /** Fila de IAs de la pantalla vacía, debajo del botón de agregar: logo y nombre de cada una. */
     private fun buildEmptyServicePicker() {
         val root = emptyView as LinearLayout
         val title = TextView(this).apply {
             text = "O elegí otra IA"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             gravity = Gravity.CENTER
-            setPadding(0, dp(28), 0, dp(8))
-            tag = "emptyServicesTitle"
+            setPadding(0, dp(28), 0, dp(10))
         }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
         for (svc in AiService.entries) {
-            val pill = AiPill(this)
-            pill.setOnClickListener { switchService(Service.fromKey(svc.key)) }
-            row.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(4); marginEnd = dp(4)
-            })
-            emptyPills += svc to pill
+            val logo = AiLogoView(this)
+            val label = TextView(this).apply {
+                text = svc.label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                gravity = Gravity.CENTER
+                maxLines = 1
+            }
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                isClickable = true
+                isFocusable = true
+                contentDescription = svc.label
+                setOnClickListener { switchService(Service.fromKey(svc.key)) }
+                addView(logo, LinearLayout.LayoutParams(dp(52), dp(52)))
+                addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+            logo.service = svc
+            row.addView(cell, LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.WRAP_CONTENT))
+            emptyPills += svc to logo
         }
         val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -1843,19 +1863,21 @@ class MainActivity : AppCompatActivity() {
             chipGroup.addView(circle, LinearLayout.LayoutParams(gap))
         }
 
-        // Botón agregar: círculo multicolor con un +
-        val add = AddAccountButtonView(this)
-        add.contentDescription = "Agregar cuenta"
-        add.setOnClickListener {
-            pop(add)
-            addAccountFlow()
+        // Botón agregar: círculo multicolor con un +. Con el máximo de cuentas por IA desaparece y deja lugar.
+        if (accounts.size < PlanImport.MAX_PER_SERVICE) {
+            val add = AddAccountButtonView(this)
+            add.contentDescription = "Agregar cuenta"
+            add.setOnClickListener {
+                pop(add)
+                addAccountFlow()
+            }
+            // mismo diámetro que el disco de color de los círculos (el resto es anillo y aire)
+            val addSize = circleSize - dp(10)
+            chipGroup.addView(add, LinearLayout.LayoutParams(addSize, addSize).apply {
+                marginStart = dp(11)
+                marginEnd = dp(11)
+            })
         }
-        // mismo diámetro que el disco de color de los círculos (el resto es anillo y aire)
-        val addSize = circleSize - dp(10)
-        chipGroup.addView(add, LinearLayout.LayoutParams(addSize, addSize).apply {
-            marginStart = dp(11)
-            marginEnd = dp(11)
-        })
 
         refreshCircles()
 
@@ -2336,6 +2358,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun addAccountFlow() {
+        if (accounts.size >= PlanImport.MAX_PER_SERVICE) {
+            snack("Máximo " + PlanImport.MAX_PER_SERVICE + " cuentas por IA")
+            return
+        }
         if (!multiProfileOk && accounts.isNotEmpty()) {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Falta actualizar el WebView")
