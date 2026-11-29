@@ -367,32 +367,33 @@ public sealed partial class MainWindow
     /// Arrastre desde la lista: los elegidos (o el que se agarra) viajan como archivos para soltarlos en la página
     /// del chat, que los toma como si vinieran del Explorador de Windows. Las carpetas y lo de adentro de un .zip no.
     /// </summary>
-    private async void ExplorerDragStarting(object sender, DragItemsStartingEventArgs e)
+    private void ExplorerDragStarting(object sender, DragItemsStartingEventArgs e)
     {
-        var deferral = e.Data.GetDeferral();
-        try
+        e.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+        var paths = _fxArchive is not null
+            ? []
+            : e.Items.OfType<FrameworkElement>().Select(x => x.Tag).OfType<FileEntry>().Where(x => !x.IsDir).Select(x => x.FullPath).ToList();
+        if (paths.Count == 0) { e.Cancel = true; return; }
+        e.Data.Properties.Title = paths.Count == 1 ? Path.GetFileName(paths[0]) : paths.Count + " archivos";
+        // Los archivos se piden recién al soltar (la lectura es asíncrona).
+        e.Data.SetDataProvider(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems, async request =>
         {
-            e.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
-            if (_fxArchive is not null) { e.Cancel = true; return; }
-            var files = new List<Windows.Storage.IStorageItem>();
-            foreach (var item in e.Items.OfType<FrameworkElement>())
+            var deferral = request.GetDeferral();
+            try
             {
-                if (item.Tag is not FileEntry { IsDir: false } entry) continue;
-                try { files.Add(await Windows.Storage.StorageFile.GetFileFromPathAsync(entry.FullPath)); }
-                catch (Exception) { }
+                var files = new List<Windows.Storage.IStorageItem>();
+                foreach (var path in paths)
+                {
+                    try { files.Add(await Windows.Storage.StorageFile.GetFileFromPathAsync(path)); }
+                    catch (Exception) { }
+                }
+                request.SetData(files);
             }
-            if (files.Count == 0) { e.Cancel = true; return; }
-            e.Data.SetStorageItems(files);
-            e.Data.Properties.Title = files.Count == 1 ? files[0].Name : files.Count + " archivos";
-        }
-        catch (Exception)
-        {
-            e.Cancel = true;
-        }
-        finally
-        {
-            deferral.Complete();
-        }
+            finally
+            {
+                deferral.Complete();
+            }
+        });
     }
 
     private List<FileEntry> ExplorerSelection() =>
