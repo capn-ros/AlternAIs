@@ -238,8 +238,8 @@ public class PlanImportTests
     }
 
     [Fact]
-    public void Maximo_7_por_servicio() =>
-        Assert.Equal(7, Run(Enumerable.Range(1, 80).Select(i => new ImportedAccount("c" + i)).ToList()).Added);
+    public void Maximo_50_por_servicio() =>
+        Assert.Equal(50, Run(Enumerable.Range(1, 80).Select(i => new ImportedAccount("c" + i)).ToList()).Added);
 
     [Fact]
     public void Sanea_url_y_correo()

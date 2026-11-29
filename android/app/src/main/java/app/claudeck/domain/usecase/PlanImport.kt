@@ -37,7 +37,6 @@ class PlanImport(private val newId: () -> String, private val palette: List<Int>
         var skipped = 0
         var selectedId: String? = null
         for (item in incoming.take(MAX_PER_SERVICE)) {
-            if (list.size >= MAX_PER_SERVICE) { skipped++; continue } // la IA ya está llena
             val name = item.name.trim().take(Account.MAX_NAME)
             if (name.isEmpty() || list.any { it.name.equals(name, ignoreCase = true) }) {
                 skipped++
@@ -62,8 +61,7 @@ class PlanImport(private val newId: () -> String, private val palette: List<Int>
     }
 
     companion object {
-        /** Máximo de cuentas por IA (el botón de agregar desaparece al llegar). */
-        const val MAX_PER_SERVICE = 7
+        const val MAX_PER_SERVICE = 50
         private val RGB = Regex("^#[0-9a-fA-F]{6}$")
         private val ARGB = Regex("^#[0-9a-fA-F]{8}$")
 

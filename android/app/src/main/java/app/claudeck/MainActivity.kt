@@ -2,7 +2,6 @@ package app.claudeck
 
 import androidx.activity.viewModels
 import app.claudeck.domain.model.AiService
-import app.claudeck.domain.usecase.PlanImport
 import app.claudeck.domain.model.AccountPalette
 import app.claudeck.domain.policy.EmailPolicy
 import app.claudeck.domain.usecase.AccountFormResult
@@ -12,7 +11,6 @@ import app.claudeck.domain.usecase.DockGesture
 import app.claudeck.domain.usecase.DockGestures
 import app.claudeck.ui.dock.AccountAvatarView
 import app.claudeck.ui.dock.AddAccountButtonView
-import app.claudeck.ui.dock.AiLogoView
 import app.claudeck.ui.dock.TimeBarView
 import app.claudeck.ui.dock.AvatarState
 import app.claudeck.domain.usecase.AccountNavigation
@@ -120,6 +118,7 @@ import com.google.android.material.datepicker.MaterialDatePicker
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
@@ -167,9 +166,10 @@ class MainActivity : AppCompatActivity() {
 
         /** Nombre del objeto JS que usa la página para pasarnos archivos `blob:` a guardar. */
         private const val BRIDGE = "claudeckDl"
-        private val BRIDGE_ORIGINS: Set<String> =
-            (Service.values().flatMap { s -> s.hosts } + listOf("claude.com"))
-                .flatMap { h -> listOf("https://$h", "https://*.$h") }.toSet()
+        private val BRIDGE_ORIGINS = setOf(
+            "https://claude.ai", "https://*.claude.ai",
+            "https://claude.com", "https://*.claude.com"
+        )
 
         /** Una sola paleta, la del dominio (`AccountPalette`): la usan el formulario, el botón + y la importación. */
         private val PALETTE = AccountPalette.COLORS
@@ -228,7 +228,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var infoRow: LinearLayout
     private lateinit var chipGroup: LinearLayout
     private lateinit var chipScroll: HorizontalScrollView
-    private lateinit var chipsRow: LinearLayout
     private lateinit var progress: LinearProgressIndicator
     private lateinit var emptyView: View
     private lateinit var emptyIcon: View
@@ -438,8 +437,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         store = AccountStore(this)
-        // Claude es la IA principal: en un arranque en frío siempre se abre ahí (las otras se eligen desde Ajustes).
-        if (savedInstanceState == null) store.service = Service.CLAUDE
         applySystemBars()
         buildDock()
 
@@ -450,7 +447,6 @@ class MainActivity : AppCompatActivity() {
         progress = findViewById(R.id.progress)
         emptyView = findViewById(R.id.emptyView)
         emptyIcon = findViewById(R.id.emptyIcon)
-        buildEmptyServicePicker()
         errorView = findViewById(R.id.errorView)
         applyServiceTheme()
 
@@ -540,7 +536,7 @@ class MainActivity : AppCompatActivity() {
                         "Mientras tanto solo se puede usar una cuenta."
                 )
                 .setPositiveButton("Entendido", null)
-                .showTinted()
+                .show()
         }
     }
 
@@ -592,13 +588,13 @@ class MainActivity : AppCompatActivity() {
                         .setView(holder)
                         .setPositiveButton("Enviar") { _, _ -> sendNow(acc, input.text?.toString().orEmpty().trim()) }
                         .setNegativeButton("Cancelar", null)
-                        .showTinted()
+                        .show()
                 } else {
                     sendNow(acc, snips[which])
                 }
             }
             .setNegativeButton("Ahora no", null)
-            .showTinted()
+            .show()
     }
 
     private fun sendNow(acc: Account, text: String) {
@@ -612,7 +608,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (explorerOpen) explorer?.refresh() // por si volvió de darle el permiso de archivos
         webViews.values.forEach { it.onResume() }
-        browser?.resumeAll()
+        browser?.webView?.onResume()
         handler.post(ticker)
         scheduleAutoHide()
         startEmptyAnim()
@@ -630,7 +626,7 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(autoHide)
         emptyAnim?.cancel()
-        browser?.pauseAll()
+        browser?.webView?.onPause()
         webViews.values.forEach {
             rememberPage(it, it.url)
             it.onPause()
@@ -650,13 +646,9 @@ class MainActivity : AppCompatActivity() {
             wv.destroy()
         }
         webViews.clear()
-        browser?.destroyAll()
-        savedBrowserSession?.let { ses ->
-            for (t in ses.tabs) {
-                (t.webView.parent as? ViewGroup)?.removeView(t.webView)
-                t.webView.destroy()
-            }
-            ses.tabs.clear()
+        (browser?.webView ?: savedBrowserWebView)?.let { wv ->
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.destroy()
         }
         super.onDestroy()
     }
@@ -731,7 +723,7 @@ class MainActivity : AppCompatActivity() {
         explorer?.let { container.removeView(it.view); explorer = null }
         snippetsPanel?.let { container.removeView(it.view); snippetsPanel = null }
         browser?.let {
-            savedBrowserSession = it.detachSession()
+            savedBrowserWebView = it.detachWebView()
             container.removeView(it.view)
             browser = null
         }
@@ -749,7 +741,7 @@ class MainActivity : AppCompatActivity() {
     private var snippetsOpen = false
     private var browser: BrowserPanel? = null
     private var browserOpen = false
-    private var savedBrowserSession: BrowserSession? = null
+    private var savedBrowserWebView: WebView? = null
 
     private fun anyPanelOpen(): Boolean = drawerOpen || explorerOpen || snippetsOpen || browserOpen
 
@@ -994,7 +986,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("Cerrar", null)
-            .showTinted()
+            .show()
     }
 
     /** Mensajes guardados: cajón con la lista; tocar uno lo escribe en el chat de la cuenta activa. */
@@ -1032,9 +1024,9 @@ class MainActivity : AppCompatActivity() {
         browserOpen = open
         if (open) {
             closePanelsExcept("browser")
-            val p = browser ?: BrowserPanel(this, browserHost, savedBrowserSession).also {
+            val p = browser ?: BrowserPanel(this, browserHost, savedBrowserWebView).also {
                 browser = it
-                savedBrowserSession = null
+                savedBrowserWebView = null
                 addSwipeHandle(it.view) { setBrowserOpen(false) }
                 container.addView(
                     it.view,
@@ -1143,8 +1135,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateEmptyState() {
         val empty = accounts.isEmpty()
-        bindAiPill()
-        findViewById<MaterialButton>(R.id.btnAddEmpty)?.text = "Agregar cuenta de " + store.service.label
         emptyView.visibility = if (empty) View.VISIBLE else View.GONE
         infoRow.visibility = if (empty) View.GONE else View.VISIBLE
         if (empty) startEmptyAnim()
@@ -1163,66 +1153,40 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private var noticeView: TextView? = null
-
-    /**
-     * Aviso corto arriba, como una pastilla. Sin acción NO atrapa toques (pasan al botón que tenga debajo) y se va
-     * solo en pocos segundos. Con acción («Abrir») hay que tocarlo para usarla; se descarta deslizándolo hacia arriba.
-     */
     private fun snack(msg: String, action: String? = null, onAction: (() -> Unit)? = null) {
-        noticeView?.let { it.animate().cancel(); container.removeView(it) }
-        val withAction = action != null && onAction != null
-        val tv = TextView(this)
-        noticeView = tv
-        tv.text = if (withAction) "$msg  ·  $action" else msg
-        tv.setTextColor(store.surface)
-        tv.textSize = 13f
-        tv.maxLines = 2
-        tv.ellipsize = android.text.TextUtils.TruncateAt.END
-        tv.setPadding(dp(14), dp(8), dp(14), dp(8))
-        tv.background = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
-            setColor(ColorUtils.setAlphaComponent(store.onSurface, 0xE6))
+        val hasAction = action != null && onAction != null
+        // Corto para no estorbar; los que traen botón duran un poco más.
+        val s = Snackbar.make(container, msg, if (hasAction) 4000 else 2200)
+        if (hasAction) s.setAction(action!!) { onAction!!() }
+        // Los avisos salen arriba (debajo de la barra de estado) en vez de abajo, sobre la barra de cuentas.
+        s.animationMode = Snackbar.ANIMATION_MODE_FADE
+        val v = s.view
+        v.alpha = 0.94f
+        if (hasAction) {
+            // Un toque en el cuerpo del aviso lo cierra.
+            v.setOnClickListener { s.dismiss() }
+        } else {
+            // Sin botón, el aviso no captura toques: lo que hay debajo (botones del explorador, etc.) sigue andando.
+            v.isClickable = false
+            v.isFocusable = false
         }
-        tv.elevation = dp(12).toFloat()
-        tv.maxWidth = (resources.displayMetrics.widthPixels * 0.86f).toInt()
-        // Sin acción: no clickeable, así los toques atraviesan el aviso.
-        tv.isClickable = false
-        tv.isFocusable = false
-
-        fun dismiss() {
-            if (noticeView !== tv) return
-            noticeView = null
-            tv.animate().cancel()
-            tv.animate().alpha(0f).setDuration(180).withEndAction { container.removeView(tv) }.start()
-        }
-
-        if (withAction) {
-            var downY = 0f
-            tv.setOnTouchListener { v, ev ->
-                when (ev.action) {
-                    MotionEvent.ACTION_DOWN -> { downY = ev.rawY; true }
-                    MotionEvent.ACTION_UP -> {
-                        if (downY - ev.rawY > dp(16)) dismiss() else { dismiss(); onAction?.invoke() }
-                        v.performClick()
-                        true
-                    }
-                    else -> true
-                }
-            }
-        }
-
         val top = (androidx.core.view.ViewCompat.getRootWindowInsets(container)
             ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())?.top ?: 0) + dp(8)
-        container.addView(
-            tv,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = top }
-        )
-        tv.bringToFront()
-        tv.alpha = 0f
-        tv.animate().alpha(1f).setDuration(160).start()
-        tv.postDelayed({ dismiss() }, if (withAction) 4000L else 2200L)
+        when (val lp = v.layoutParams) {
+            is android.widget.FrameLayout.LayoutParams -> {
+                lp.gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
+                lp.topMargin = top
+                lp.bottomMargin = 0
+                v.layoutParams = lp
+            }
+            is androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams -> {
+                lp.gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
+                lp.topMargin = top
+                lp.bottomMargin = 0
+                v.layoutParams = lp
+            }
+        }
+        s.show()
     }
 
     private fun pop(v: View) {
@@ -1270,7 +1234,7 @@ class MainActivity : AppCompatActivity() {
             TransitionManager.beginDelayedTransition(dock, AutoTransition().setDuration(220))
         }
         // Plegada: punto de la cuenta (izquierda) y flecha (derecha). Desplegada: nombre, ajustes, círculos y botón +.
-        chipsRow.visibility = if (collapsed) View.GONE else View.VISIBLE
+        chipScroll.visibility = if (collapsed) View.GONE else View.VISIBLE
         // Plegada: la barra de tiempo ocupa el lugar del texto (punto a la izquierda, flecha a la derecha)
         info.visibility = if (collapsed) View.GONE else View.VISIBLE
         timeBar.visibility = if (collapsed) View.VISIBLE else View.GONE
@@ -1372,15 +1336,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun retintIcons() {
         val c = accent()
-        bindAiPill()
-        app.claudeck.ui.theme.AccentState.color = c // Compose (explorador, mensajes, navegador, diálogos) sigue a la cuenta
-        // Botones de vistas clásicas (pantalla vacía y de error): también del color de la cuenta.
-        for (id in intArrayOf(R.id.btnAddEmpty, R.id.btnRetry)) {
-            findViewById<MaterialButton>(id)?.apply {
-                backgroundTintList = ColorStateList.valueOf(c)
-                setTextColor(if (ColorUtils.calculateLuminance(c) > 0.6) 0xFF1F1B18.toInt() else Color.WHITE)
-            }
-        }
         btnMore.imageTintList = ColorStateList.valueOf(c)
         btnSnippets.imageTintList = ColorStateList.valueOf(c)
         btnFiles.imageTintList = ColorStateList.valueOf(c)
@@ -1415,7 +1370,6 @@ class MainActivity : AppCompatActivity() {
         // El contenido del cajón (logo, interruptor de burbuja y filas) es Compose.
         val actions = object : SettingsActions {
             override fun toggleTheme() = this@MainActivity.toggleTheme()
-            override fun switchService(service: AiService) = this@MainActivity.switchService(Service.fromKey(service.key))
             override fun toggleBubble(turnOn: Boolean) {
                 setDrawerOpen(false)
                 setBubbleEnabled(turnOn)
@@ -1459,43 +1413,6 @@ class MainActivity : AppCompatActivity() {
             )
         )
         drawer = d
-    }
-
-    /**
-     * Pasa a otra IA (Claude es la principal). Cada servicio tiene sus cuentas y su cuenta activa; las páginas de
-     * la otra mitad quedan ocultas y vivas (ids y perfiles distintos), así que volver es instantáneo.
-     */
-    private fun switchService(target: Service) {
-        if (target == store.service) return
-        setDrawerOpen(false)
-        webViews.values.forEach { wv ->
-            rememberPage(wv, wv.url)
-            wv.animate().cancel()
-            wv.visibility = View.GONE
-        }
-        loadingView?.let { (it.parent as? ViewGroup)?.removeView(it); it.stopLoop() }
-        loadingView = null
-        loadingShownAt = 0L
-        store.service = target
-        accounts.clear()
-        accounts.addAll(store.load())
-        currentId = null
-        previousId = null
-        applyServiceTheme()
-        rebuildChips(animateIn = true)
-        updateEmptyState()
-        val saved = store.selectedId
-        val first = accounts.firstOrNull { it.id == saved } ?: accounts.firstOrNull()
-        if (first != null) {
-            select(first.id)
-        } else {
-            updateInfo()
-            retintIcons()
-            updateErrorView()
-            updateLoadingOverlay()
-        }
-        BubbleService.refresh()
-        scheduleAutoHide()
     }
 
     /**
@@ -1705,19 +1622,7 @@ class MainActivity : AppCompatActivity() {
         group.gravity = Gravity.CENTER
         group.setPadding(dp(10), dp(4), dp(10), dp(12))
         scroll.addView(group, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        // La IA actual va FIJA a la izquierda; solo los círculos de cuentas se desplazan.
-        val pill = AiLogoView(this)
-        pill.setOnClickListener { pop(pill); showServiceMenu(pill) }
-        val chipsRow = LinearLayout(this)
-        chipsRow.orientation = LinearLayout.HORIZONTAL
-        chipsRow.gravity = Gravity.CENTER_VERTICAL
-        chipsRow.addView(pill, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-            marginStart = dp(12)
-            marginEnd = dp(2)
-            bottomMargin = dp(8) // alinea su centro con el de los círculos (que tienen aire abajo)
-        })
-        chipsRow.addView(scroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        d.addView(chipsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        d.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         parent.addView(d, index, lp)
 
@@ -1733,8 +1638,6 @@ class MainActivity : AppCompatActivity() {
         btnToggleDock = toggle
         chipScroll = scroll
         chipGroup = group
-        this.chipsRow = chipsRow
-        aiPill = pill
     }
 
     /** Oculta el panel de cuentas mientras el teclado está abierto, para tener más lugar al escribir. */
@@ -1760,90 +1663,12 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- Chips
 
-    /** Círculo fijo de la barra con el logo de la IA actual: abre el selector para cambiar de IA sin pasar por Ajustes. */
-    private var aiPill: AiLogoView? = null
-
-    /** Un círculo con logo por IA en la pantalla vacía (para volver o cambiar sin agregar una cuenta). */
-    private val emptyPills = mutableListOf<Pair<AiService, AiLogoView>>()
-
-    private fun bindAiPill() {
-        val c = accent()
-        aiPill?.apply {
-            service = AiService.fromKey(store.service.key)
-            ringColor = c
-            contentDescription = "IA actual: ${store.service.label}. Tocá para cambiar de IA"
-        }
-        for ((svc, logo) in emptyPills) {
-            logo.ring = svc.key == store.service.key
-            logo.ringColor = c
-        }
-    }
-
-    /** Lista de IAs con la cantidad de cuentas de cada una; la actual va marcada. */
-    private fun showServiceMenu(anchor: View) {
-        val menu = androidx.appcompat.widget.PopupMenu(this, anchor)
-        for (svc in AiService.entries) {
-            val n = store.loadFor(Service.fromKey(svc.key)).size
-            val mark = if (svc.key == store.service.key) "✓  " else "     "
-            menu.menu.add(0, svc.ordinal, svc.ordinal, mark + svc.label + if (n > 0) "  ($n)" else "")
-        }
-        menu.setOnMenuItemClickListener { item ->
-            switchService(Service.fromKey(AiService.entries[item.itemId].key))
-            true
-        }
-        menu.show()
-    }
-
-    /** Fila de IAs de la pantalla vacía, debajo del botón de agregar: logo y nombre de cada una. */
-    private fun buildEmptyServicePicker() {
-        val root = emptyView as LinearLayout
-        val title = TextView(this).apply {
-            text = "O elegí otra IA"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(28), 0, dp(10))
-        }
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        for (svc in AiService.entries) {
-            val logo = AiLogoView(this)
-            val label = TextView(this).apply {
-                text = svc.label
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                gravity = Gravity.CENTER
-                maxLines = 1
-            }
-            val cell = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                isClickable = true
-                isFocusable = true
-                contentDescription = svc.label
-                setOnClickListener { switchService(Service.fromKey(svc.key)) }
-                addView(logo, LinearLayout.LayoutParams(dp(52), dp(52)))
-                addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            }
-            logo.service = svc
-            row.addView(cell, LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.WRAP_CONTENT))
-            emptyPills += svc to logo
-        }
-        val scroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(row)
-        }
-        root.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    }
-
     private val circleSize get() = dp(44)
     private val circleExtra get() = dp(7)
 
     private fun rebuildChips(animateIn: Boolean = false) {
         chips.clear()
         chipGroup.removeAllViews()
-        bindAiPill() // la píldora de la IA es fija (está fuera del scroll); acá solo se repinta
         val gap = LinearLayout.LayoutParams(circleSize, circleSize + circleExtra * 2).apply {
             marginStart = dp(6)
             marginEnd = dp(6)
@@ -1863,21 +1688,19 @@ class MainActivity : AppCompatActivity() {
             chipGroup.addView(circle, LinearLayout.LayoutParams(gap))
         }
 
-        // Botón agregar: círculo multicolor con un +. Con el máximo de cuentas por IA desaparece y deja lugar.
-        if (accounts.size < PlanImport.MAX_PER_SERVICE) {
-            val add = AddAccountButtonView(this)
-            add.contentDescription = "Agregar cuenta"
-            add.setOnClickListener {
-                pop(add)
-                addAccountFlow()
-            }
-            // mismo diámetro que el disco de color de los círculos (el resto es anillo y aire)
-            val addSize = circleSize - dp(10)
-            chipGroup.addView(add, LinearLayout.LayoutParams(addSize, addSize).apply {
-                marginStart = dp(11)
-                marginEnd = dp(11)
-            })
+        // Botón agregar: círculo multicolor con un +
+        val add = AddAccountButtonView(this)
+        add.contentDescription = "Agregar cuenta"
+        add.setOnClickListener {
+            pop(add)
+            addAccountFlow()
         }
+        // mismo diámetro que el disco de color de los círculos (el resto es anillo y aire)
+        val addSize = circleSize - dp(10)
+        chipGroup.addView(add, LinearLayout.LayoutParams(addSize, addSize).apply {
+            marginStart = dp(11)
+            marginEnd = dp(11)
+        })
 
         refreshCircles()
 
@@ -2057,8 +1880,6 @@ class MainActivity : AppCompatActivity() {
             domStorageEnabled = true
             allowFileAccess = false
             mediaPlaybackRequiresUserGesture = true
-            // Las otras IAs (sobre todo con «Continuar con Google») rechazan un WebView incrustado: sin «; wv».
-            if (store.service != Service.CLAUDE) userAgentString = userAgentString.replace("; wv", "")
         }
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
@@ -2358,16 +2179,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun addAccountFlow() {
-        if (accounts.size >= PlanImport.MAX_PER_SERVICE) {
-            snack("Máximo " + PlanImport.MAX_PER_SERVICE + " cuentas por IA")
-            return
-        }
         if (!multiProfileOk && accounts.isNotEmpty()) {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Falta actualizar el WebView")
                 .setMessage("Para usar más de una cuenta hay que actualizar Android System WebView desde Play Store.")
                 .setPositiveButton("Entendido", null)
-                .showTinted()
+                .show()
             return
         }
         showAccountDialog(null)
@@ -2523,7 +2340,7 @@ class MainActivity : AppCompatActivity() {
                     "No es una aplicación oficial de Anthropic. Si el acceso con Google falla en el navegador integrado, iniciá sesión con tu correo electrónico."
             )
             .setPositiveButton("Listo", null)
-            .showTinted()
+            .show()
     }
 
     // ---------------------------------------------------------------- Tutorial de primera ejecución
@@ -2775,7 +2592,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage(message)
             .setPositiveButton("Sí") { _, _ -> onYes() }
             .setNegativeButton("Cancelar", null)
-            .showTinted()
+            .show()
     }
 
     // ---------------------------------------------------------------- Burbuja flotante
@@ -2801,7 +2618,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
                 .setNegativeButton("Cancelar", null)
-                .showTinted()
+                .show()
             return
         }
         askNotificationPermissionThen {
@@ -2877,7 +2694,7 @@ class MainActivity : AppCompatActivity() {
                 .setTitle("Cuentas exportadas")
                 .setMessage("Se guardaron $total cuentas. El archivo no incluye las sesiones: al importarlo en otro dispositivo vas a tener que iniciar sesión en cada cuenta.")
                 .setPositiveButton("Entendido", null)
-                .showTinted()
+                .show()
         } catch (e: Exception) {
             snack("No se pudo exportar")
         }
@@ -2940,7 +2757,7 @@ class MainActivity : AppCompatActivity() {
                         ". Iniciá sesión en cada una: las sesiones no se copian entre dispositivos."
                 )
                 .setPositiveButton("Entendido", null)
-                .showTinted()
+                .show()
         } catch (e: Exception) {
             snack("El archivo no es válido")
         }
@@ -3018,7 +2835,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("Ahora no", null)
-            .showTinted()
+            .show()
     }
 
     private fun ownAutoReply(acc: Account) {
@@ -3034,7 +2851,7 @@ class MainActivity : AppCompatActivity() {
             .setView(holder)
             .setPositiveButton("Guardar") { _, _ -> setAutoReply(acc, input.text?.toString().orEmpty().trim()) }
             .setNegativeButton("Cancelar", null)
-            .showTinted()
+            .show()
     }
 
     private fun setAutoReply(acc: Account, text: String) {

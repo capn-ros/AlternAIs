@@ -62,9 +62,9 @@ class PlanImportTest {
         assertEquals(60, r.accounts[0].purpose.length)
     }
 
-    @Test fun `maximo 7 por servicio`() {
+    @Test fun `maximo 50 por servicio`() {
         val many = (1..80).map { ImportedAccount("c$it") }
-        assertEquals(7, run(many).added)
+        assertEquals(50, run(many).added)
     }
 
     @Test fun `sanea url y correo`() {

@@ -89,27 +89,6 @@ class ExplorerRulesTest {
         assertEquals(BarAction.PICK_UPLOAD, ExplorerRules.barActions(true, true, 2, false, 0).first())
     }
 
-    @Test fun `la barra fija solo tiene Descargas y Almacenamiento`() {
-        assertEquals(listOf(BarAction.DOWNLOADS, BarAction.STORAGE), ExplorerRules.placeActions(true))
-        assertTrue(ExplorerRules.placeActions(false).isEmpty())
-        assertTrue(ExplorerRules.placeActions(true, inArchive = true).isEmpty())
-    }
-
-    @Test fun `el boton flotante tiene el resto de las acciones`() {
-        assertEquals(
-            listOf(BarAction.NEW_FOLDER, BarAction.SORT),
-            ExplorerRules.fabActions(true, false, 0, false, 0)
-        )
-        assertEquals(
-            listOf(BarAction.PASTE, BarAction.DISCARD_CLIP, BarAction.NEW_FOLDER, BarAction.SORT),
-            ExplorerRules.fabActions(true, false, 0, false, 2)
-        )
-        assertEquals(
-            listOf(BarAction.PICK_UPLOAD, BarAction.SYSTEM_PICKER, BarAction.CANCEL),
-            ExplorerRules.fabActions(true, true, 1, false, 0)
-        )
-    }
-
     @Test fun `textos de los botones`() {
         assertEquals("Subir (2)", ExplorerRules.barLabel(BarAction.PICK_UPLOAD, 2, 0, "Fecha"))
         assertEquals("Pegar aquí (3)", ExplorerRules.barLabel(BarAction.PASTE, 0, 3, "Fecha"))
@@ -144,5 +123,21 @@ class ExplorerRulesTest {
         assertEquals("No se pudo: X", ExplorerRules.failure(null, "X"))
         assertEquals("datos", ExplorerRules.zipFolderName("datos.zip"))
         assertEquals("datos", ExplorerRules.zipFolderName("datos.ZIP"))
+    }
+
+    @Test
+    fun splitBar_deja_solo_los_lugares_en_la_barra_y_el_resto_al_boton_flotante() {
+        val all = ExplorerRules.barActions(true, false, 0, false, 0)
+        val (bar, fab) = ExplorerRules.splitBar(all, false)
+        assertEquals(listOf(BarAction.DOWNLOADS, BarAction.STORAGE), bar)
+        assertTrue(BarAction.NEW_FOLDER in fab && BarAction.SORT in fab)
+    }
+
+    @Test
+    fun splitBar_al_subir_archivos_no_reparte() {
+        val all = ExplorerRules.barActions(true, true, 1, false, 0)
+        val (bar, fab) = ExplorerRules.splitBar(all, true)
+        assertEquals(all, bar)
+        assertTrue(fab.isEmpty())
     }
 }

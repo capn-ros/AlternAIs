@@ -75,8 +75,9 @@ public sealed partial class MainWindow : Window
         _rendered = _svc.State;
         _views = new AccountWebViews(_webHost);
         _sender = new AutoSender(_views);
-        AccountWebViews.PurgeOrphans(Enum.GetValues<AiService>().SelectMany(sv => _svc.State.Bucket(sv).Accounts).Select(a => a.ProfileName));
+        AccountWebViews.PurgeOrphans(_svc.State.Claude.Accounts.Select(a => a.ProfileName));
         _views.UrlChanged += (id, url) => _svc.RememberUrl(id, url);
+        _views.DownloadStarted += WatchDownload;
         _views.ShortcutPressed += combo => RunShortcut(Shortcuts.FromCombo(combo));
         _views.LoadingChanged += UpdateLoading;
         _svc.Changed += OnChanged;
@@ -107,7 +108,7 @@ public sealed partial class MainWindow : Window
     // ---------------------------------------------------------------- Estado
 
     private Palette CurrentPalette =>
-        Palette.For(_svc.State.Theme(_svc.State.Service));
+        Palette.For(_svc.State.ClaudeTheme);
 
     /// <summary>Color de la cuenta activa (el «chrome» de la ventana lo usa, como en Android); sin cuentas, el coral.</summary>
     private Windows.UI.Color Accent => _svc.Selected is { } a ? Palette.FromArgb(a.Color) : Brand;
@@ -117,8 +118,8 @@ public sealed partial class MainWindow : Window
         var prev = _rendered;
         _rendered = s;
         var layoutChanged = prev.Settings.RailPos != s.Settings.RailPos;
-        var themeChanged = prev.Theme(prev.Service) != s.Theme(s.Service);
-        var accountsChanged = prev.Service != s.Service || !ReferenceEquals(prev.Current, s.Current);
+        var themeChanged = prev.ClaudeTheme != s.ClaudeTheme;
+        var accountsChanged = !ReferenceEquals(prev.Claude, s.Claude);
         if (layoutChanged) BuildLayout();
         if (themeChanged || layoutChanged || accountsChanged) ApplyTheme();
         if (accountsChanged || themeChanged || layoutChanged) RefreshRail();
@@ -136,13 +137,10 @@ public sealed partial class MainWindow : Window
             _views.ShowOnly(null);
             _empty.Text = "Todavía no hay cuentas en " + _svc.State.Service.Label() + ".\nTocá «+» para agregar la primera.";
             _empty.Visibility = Visibility.Visible;
-            RenderEmptyServices(CurrentPalette);
-            _emptyServices.Visibility = Visibility.Visible;
             UpdateLoading();
             return;
         }
         _empty.Visibility = Visibility.Collapsed;
-        _emptyServices.Visibility = Visibility.Collapsed;
         try
         {
             await _views.GetAsync(acc, _svc.State.Service);
@@ -168,7 +166,6 @@ public sealed partial class MainWindow : Window
         _views.SetDark(pal.Dark);
         UpdateLoadingTheme(pal.Dark);
         _empty.Foreground = Palette.Brush(pal.Muted);
-        if (_emptyServices.Visibility == Visibility.Visible) RenderEmptyServices(pal);
         _rail.Background = Palette.Brush(pal.Stripe);
         _rail.BorderBrush = Palette.Brush(accent);
         _rail.BorderThickness = _svc.State.Settings.RailPos switch
@@ -181,7 +178,6 @@ public sealed partial class MainWindow : Window
         _titleBar.Background = Palette.Brush(pal.Stripe);
         _titleBar.BorderBrush = Palette.Brush(accent);
         _titleText.Foreground = Palette.Brush(pal.OnSurface);
-        AccentIcons.Apply(accent); // íconos y controles de los paneles, del color de la cuenta
         ApplyCaptionColors(pal);
         RefreshTitle();
     }
@@ -289,7 +285,6 @@ public sealed partial class MainWindow : Window
         _empty.Margin = new Thickness(24);
         _webHost.Children.Add(_loadingLayer);
         _webHost.Children.Add(_empty);
-        _webHost.Children.Add(_emptyServices);
 
         _railScroll.Content = _railAccounts;
         _railScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
@@ -490,25 +485,13 @@ public sealed partial class MainWindow : Window
             if (child is Button { Content: FontIcon icon }) icon.Foreground = Palette.Brush(accent);
         }
 
-        // La IA actual va FIJA (_railTop está fuera del desplazamiento); solo las cuentas se desplazan.
-        _railTop.Children.Clear();
-        _railTop.Children.Add(AiSwitchButton(pal, accent));
-
         _railAccounts.Children.Clear();
         foreach (var a in _svc.Accounts)
             _railAccounts.Children.Add(AccountItem(a, a.Id == _svc.SelectedId, pal, now, vertical));
 
-        // Con el máximo de cuentas por IA el botón de agregar desaparece y deja lugar.
-        if (_svc.Accounts.Count < PlanImport.MaxPerService)
-        {
-            _addButton = RailButton("", "Agregar cuenta (Ctrl+N)", () => _ = AddAccountAsync());
-            ((FontIcon)_addButton.Content).Foreground = Palette.Brush(pal.OnSurface);
-            _railAccounts.Children.Add(_addButton);
-        }
-        else
-        {
-            _addButton = null;
-        }
+        _addButton = RailButton("", "Agregar cuenta (Ctrl+N)", () => _ = AddAccountAsync());
+        ((FontIcon)_addButton.Content).Foreground = Palette.Brush(pal.OnSurface);
+        _railAccounts.Children.Add(_addButton);
     }
 
     private UIElement AccountItem(Account a, bool selected, Palette pal, long now, bool vertical)
@@ -602,7 +585,7 @@ public sealed partial class MainWindow : Window
         var menu = new MenuFlyout();
         void Item(string text, string glyph, Func<Task> action)
         {
-            var item = new MenuFlyoutItem { Text = text, Icon = AccentIcons.Create(glyph) };
+            var item = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph } };
             item.Click += async (_, _) => await action();
             menu.Items.Add(item);
         }
@@ -622,15 +605,10 @@ public sealed partial class MainWindow : Window
 
     private async Task AddAccountAsync()
     {
-        if (_svc.Accounts.Count >= PlanImport.MaxPerService)
-        {
-            await Dialogs.Message("Límite de cuentas", "Máximo " + PlanImport.MaxPerService + " cuentas por IA.");
-            return;
-        }
         var form = await Dialogs.AccountForm(null, AccountPalette.DefaultFor(_svc.Accounts.Count));
         if (form is null) return;
         if (_svc.Add(form) is null)
-            await Dialogs.Message("Límite de cuentas", "Máximo " + PlanImport.MaxPerService + " cuentas por IA.");
+            await Dialogs.Message("Límite de cuentas", "Ya hay " + PlanImport.MaxPerService + " cuentas en este servicio.");
     }
 
     private async Task EditAccountAsync(string id)

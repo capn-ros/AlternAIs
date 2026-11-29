@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.claudeck.R
 import app.claudeck.domain.usecase.BrowserRules
-import app.claudeck.ui.common.TabStrip
 import app.claudeck.ui.theme.AlternTheme
 
 /** Lo que la barra le pide al navegador. */
@@ -59,9 +58,6 @@ interface BrowserActions {
     fun close()
     fun downloadSettings()
     fun openExternal()
-    fun selectTab(id: Int)
-    fun newTab()
-    fun closeTab(id: Int)
 }
 
 @Composable
@@ -83,7 +79,6 @@ fun BrowserBar(state: BrowserState, fg: Color, accent: Color, actions: BrowserAc
     }
 
     Column(Modifier.fillMaxWidth()) {
-        TabStrip(state.tabs, state.activeTab, fg, accent, actions::selectTab, actions::closeTab, actions::newTab)
         Row(
             Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -177,7 +172,7 @@ fun createBrowserBar(
     setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
     setContent {
         AlternTheme(dark = androidx.core.graphics.ColorUtils.calculateLuminance(surface) < 0.5) {
-            BrowserBar(state, Color(onSurface), Color(app.claudeck.ui.theme.AccentState.color), actions)
+            BrowserBar(state, Color(onSurface), Color(accent), actions)
         }
     }
 }

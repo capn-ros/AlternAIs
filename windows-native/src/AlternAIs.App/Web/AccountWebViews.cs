@@ -27,6 +27,9 @@ internal sealed class AccountWebViews
     /// <summary>Una página pidió un atajo de la app (Ctrl+Tab, Ctrl+1…): la combinación, p. ej. «ctrl+tab».</summary>
     public event Action<string>? ShortcutPressed;
 
+    /// <summary>Empezó una descarga en una cuenta (la ventana la sigue y avisa al terminar).</summary>
+    public event Action<CoreWebView2DownloadOperation>? DownloadStarted;
+
     /// <summary>Cambió qué cuentas están cargando (para mostrar el logo en bucle).</summary>
     public event Action? LoadingChanged;
 
@@ -99,6 +102,11 @@ internal sealed class AccountWebViews
             if (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) return;
             if (service.OwnsHost(uri.Host.ToLowerInvariant())) core.Navigate(e.Uri);
             else { var launch = Launcher.LaunchUriAsync(uri); }
+        };
+        core.DownloadStarting += (_, e) =>
+        {
+            e.Handled = true; // sin el cartel de descargas de WebView2 (no se cerraba solo); se guarda en Descargas
+            DownloadStarted?.Invoke(e.DownloadOperation);
         };
         core.SourceChanged += (_, _) => UrlChanged?.Invoke(id, core.Source);
         core.NavigationCompleted += (_, _) => SetLoading(id, false);

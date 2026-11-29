@@ -43,9 +43,9 @@ public class AccountsServiceTests
     }
 
     [Fact]
-    public void No_se_pueden_agregar_mas_de_7()
+    public void No_se_pueden_agregar_mas_de_50()
     {
-        var many = Enumerable.Range(0, 7).Select(i => T.Acc($"{i + 1:x12}")).ToArray();
+        var many = Enumerable.Range(0, 50).Select(i => T.Acc($"{i + 1:x12}")).ToArray();
         var (svc, store) = Make(WithClaude(many));
         Assert.Null(svc.Add(Form()));
         Assert.Equal(0, store.Saves);
