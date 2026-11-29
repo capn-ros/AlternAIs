@@ -139,6 +139,9 @@ public sealed partial class MainWindow
             SelectionMode = ListViewSelectionMode.Extended, IsItemClickEnabled = false, Margin = new Thickness(4, 0, 4, 8)
         };
         list.KeyDown += ExplorerKeyDown;
+        // Arrastrar archivos hacia el chat (o hacia cualquier otra app): se entregan como archivos reales.
+        list.CanDragItems = true;
+        list.DragItemsStarting += ExplorerDragStarting;
         // La casilla de cada fila sigue a la selección de la lista (clic, Ctrl, Mayús, Ctrl+A).
         list.SelectionChanged += (_, _) =>
         {
@@ -358,6 +361,38 @@ public sealed partial class MainWindow
             args.Handled = true;
         };
         return row;
+    }
+
+    /// <summary>
+    /// Arrastre desde la lista: los elegidos (o el que se agarra) viajan como archivos para soltarlos en la página
+    /// del chat, que los toma como si vinieran del Explorador de Windows. Las carpetas y lo de adentro de un .zip no.
+    /// </summary>
+    private async void ExplorerDragStarting(object sender, DragItemsStartingEventArgs e)
+    {
+        var deferral = e.Data.GetDeferral();
+        try
+        {
+            e.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+            if (_fxArchive is not null) { e.Cancel = true; return; }
+            var files = new List<Windows.Storage.IStorageItem>();
+            foreach (var item in e.Items.OfType<FrameworkElement>())
+            {
+                if (item.Tag is not FileEntry { IsDir: false } entry) continue;
+                try { files.Add(await Windows.Storage.StorageFile.GetFileFromPathAsync(entry.FullPath)); }
+                catch (Exception) { }
+            }
+            if (files.Count == 0) { e.Cancel = true; return; }
+            e.Data.SetStorageItems(files);
+            e.Data.Properties.Title = files.Count == 1 ? files[0].Name : files.Count + " archivos";
+        }
+        catch (Exception)
+        {
+            e.Cancel = true;
+        }
+        finally
+        {
+            deferral.Complete();
+        }
     }
 
     private List<FileEntry> ExplorerSelection() =>
