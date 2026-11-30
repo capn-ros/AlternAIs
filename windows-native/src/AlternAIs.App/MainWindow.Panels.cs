@@ -8,6 +8,7 @@ using AlternAIs.Domain.UseCases;
 using AlternAIs.Infrastructure;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Web.WebView2.Core;
 using Windows.Storage;
@@ -28,21 +29,80 @@ public sealed partial class MainWindow
         RenderPanel();
     }
 
+    // ---- Tamaño del cajón: se agarra el borde izquierdo y se arrastra (a la derecha achica, a la izquierda agranda).
+    private readonly Dictionary<SidePanel, double> _panelWidths = new();
+    private readonly Border _panelBody = new();
+    private Grid? _panelWrap;
+
+    private sealed class ResizeGrip : Border
+    {
+        public ResizeGrip()
+        {
+            ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast);
+        }
+    }
+
+    private static double DefaultPanelWidth(SidePanel p) => p switch { SidePanel.Browser => 620, SidePanel.Files => 540, _ => 400 };
+
+    private Grid EnsurePanelWrap(Palette pal)
+    {
+        if (_panelWrap is null)
+        {
+            var grip = new ResizeGrip { Width = 8, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+            ToolTipService.SetToolTip(grip, "Arrastrá para cambiar el ancho");
+            double startX = 0, startW = 0;
+            var dragging = false;
+            grip.PointerPressed += (_, e) =>
+            {
+                dragging = true;
+                startX = e.GetCurrentPoint(null).Position.X;
+                startW = _panelHost.Width;
+                grip.CapturePointer(e.Pointer);
+                e.Handled = true;
+            };
+            grip.PointerMoved += (_, e) =>
+            {
+                if (!dragging) return;
+                var max = Math.Max(360, (Content as FrameworkElement)?.ActualWidth * 0.8 ?? 900);
+                var w = Math.Clamp(startW + (startX - e.GetCurrentPoint(null).Position.X), 320, max);
+                _panelHost.Width = w;
+                _panelWidths[_panel] = w;
+            };
+            void Stop(PointerRoutedEventArgs e)
+            {
+                dragging = false;
+                grip.ReleasePointerCapture(e.Pointer);
+            }
+            grip.PointerReleased += (_, e) => Stop(e);
+            grip.PointerCanceled += (_, e) => dragging = false;
+            _panelWrap = new Grid();
+            _panelWrap.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _panelWrap.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(grip, 0);
+            Grid.SetColumn(_panelBody, 1);
+            _panelWrap.Children.Add(grip);
+            _panelWrap.Children.Add(_panelBody);
+        }
+        return _panelWrap;
+    }
+
     private void RenderPanel()
     {
         if (_panel == SidePanel.None)
         {
             _panelHost.Visibility = Visibility.Collapsed;
+            _panelBody.Child = null;
             _panelHost.Child = null;
             return;
         }
         var pal = CurrentPalette;
-        _panelHost.Width = _panel switch { SidePanel.Browser => 620, SidePanel.Files => 540, _ => 400 };
+        _panelHost.Width = _panelWidths.TryGetValue(_panel, out var saved) ? saved : DefaultPanelWidth(_panel);
         _panelHost.Background = Palette.Brush(pal.Surface);
         _panelHost.BorderBrush = Palette.Brush(pal.Stripe);
         _panelHost.BorderThickness = new Thickness(1, 0, 0, 0);
-        _panelHost.Child = null; // un elemento solo puede tener un padre
-        _panelHost.Child = _panel switch
+        _panelBody.Child = null; // un elemento solo puede tener un padre
+        _panelHost.Child = EnsurePanelWrap(pal);
+        _panelBody.Child = _panel switch
         {
             SidePanel.Settings => BuildSettings(pal),
             SidePanel.Snippets => BuildSnippets(pal),
