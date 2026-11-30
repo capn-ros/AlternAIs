@@ -34,7 +34,7 @@ public sealed partial class MainWindow
     private readonly Border _panelBody = new();
     private Grid? _panelWrap;
 
-    private sealed class ResizeGrip : Border
+    private sealed class ResizeGrip : Grid
     {
         public ResizeGrip()
         {
